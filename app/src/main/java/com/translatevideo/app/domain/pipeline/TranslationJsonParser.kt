@@ -33,13 +33,20 @@ object TranslationJsonParser {
         val fenced = Regex("""```(?:json)?\s*([\s\S]*?)```""").find(content)?.groupValues?.getOrNull(1)?.trim()
         if (!fenced.isNullOrBlank()) return fenced
         val trimmed = content.trim()
+        if (runCatching { JsonParser.parseString(trimmed) }.isSuccess) return trimmed
         val objectStart = trimmed.indexOf('{')
-        val objectEnd = trimmed.lastIndexOf('}')
-        if (objectStart >= 0 && objectEnd > objectStart) return trimmed.substring(objectStart, objectEnd + 1)
         val arrayStart = trimmed.indexOf('[')
-        val arrayEnd = trimmed.lastIndexOf(']')
-        if (arrayStart >= 0 && arrayEnd > arrayStart) return trimmed.substring(arrayStart, arrayEnd + 1)
-        return trimmed
+        return when {
+            objectStart >= 0 && (arrayStart < 0 || objectStart < arrayStart) -> {
+                val objectEnd = trimmed.lastIndexOf('}')
+                if (objectEnd > objectStart) trimmed.substring(objectStart, objectEnd + 1) else trimmed
+            }
+            arrayStart >= 0 -> {
+                val arrayEnd = trimmed.lastIndexOf(']')
+                if (arrayEnd > arrayStart) trimmed.substring(arrayStart, arrayEnd + 1) else trimmed
+            }
+            else -> trimmed
+        }
     }
 
     private fun extractFromObject(obj: JsonObject): List<String> {

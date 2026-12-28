@@ -162,14 +162,15 @@ Các endpoint được gọi:
 
 Đã thực hiện trong môi trường phát triển:
 
-- **43 unit test JVM** (`./gradlew :app:testDebugUnitTest`) — bao phủ:
+- **47 unit test JVM** (`./gradlew :app:testDebugUnitTest`) — bao phủ:
   - Parse SRT/VTT/ASS, làm sạch thẻ, ghi SRT, wrap dòng.
-  - Chuẩn hóa cue: cắt overlap, gộp cue ngắn, tách cue dài theo ký tự/thời lượng.
+  - Chuẩn hóa cue: cắt overlap, gộp cue ngắn, tách cue dài theo ký tự/thời lượng, giữ toàn bộ văn bản khi cue quá ngắn.
   - Parse kết quả Vosk, phân đoạn từ thành câu; parse Whisper verbose/fallback.
-  - Parse JSON dịch của AI (object, mảng, markdown fence, fallback theo dòng).
+  - Parse JSON dịch của AI (object, mảng có/không có fence, mảng một phần tử, fallback theo dòng).
   - Lập kế hoạch tốc độ đọc TTS; ánh xạ mã/tên ngôn ngữ; kiểm tra cấu hình AI.
   - Sinh lệnh FFmpeg cho mix/replace, burn-in/soft/both/none, copy/transcode, audio gốc không có.
   - Parse WAV 8/16/24/32-bit PCM & float, resample; trộn clip theo timeline, cắt theo slot, chèn silence.
+  - Hủy yêu cầu HTTP đang chờ của AI sẽ hủy luôn OkHttp call bên dưới.
 - **Android Lint** (`./gradlew :app:lintDebug`): không còn lỗi.
 - **Build APK debug** thành công (`app/build/outputs/apk/debug/app-debug.apk`, ~79 MB, `arm64-v8a` + `x86_64`, zipalign 16 KB đạt).
 - **Kiểm chứng FFmpeg trên host**: chạy lệnh tương đương với `FfmpegCommandBuilder` (thay `libopenh264` bằng `libx264` của FFmpeg host) trên video mẫu có phụ đề nhúng; xác nhận:

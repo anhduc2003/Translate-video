@@ -30,6 +30,18 @@ class TranslationJsonParserTest {
     }
 
     @Test
+    fun parsesUnfencedArrayOfTranslationObjects() {
+        val content = """[{"text":"Một"},{"text":"Hai"}]"""
+        assertEquals(listOf("Một", "Hai"), TranslationJsonParser.parse(content, 2))
+    }
+
+    @Test
+    fun parsesSingleElementArrayWithoutTreatingJsonAsText() {
+        val content = """[{"text":"Một"}]"""
+        assertEquals(listOf("Một"), TranslationJsonParser.parse(content, 1))
+    }
+
+    @Test
     fun throwsWhenCountDoesNotMatch() {
         val error = assertThrows(IllegalArgumentException::class.java) {
             TranslationJsonParser.parse("""{"translations":["Chỉ một câu"]}""", 2)

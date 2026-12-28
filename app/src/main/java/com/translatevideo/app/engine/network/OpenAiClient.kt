@@ -9,16 +9,22 @@ import com.translatevideo.app.domain.subtitle.WhisperResponseParser
 import com.translatevideo.app.domain.subtitle.WhisperResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class ApiException(val statusCode: Int, message: String) : Exception(message)
 
@@ -206,37 +212,91 @@ class OpenAiClient(
         throw lastError ?: ApiException(500, "Yêu cầu AI thất bại.")
     }
 
-    private fun executeOnce(client: OkHttpClient, request: Request): String {
-        try {
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw ApiException(response.code, friendlyError(response.code, body))
+    private suspend fun executeOnce(client: OkHttpClient, request: Request): String =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!continuation.isActive) return
+                    continuation.resumeWithException(
+                        ApiException(0, "Không kết nối được tới dịch vụ AI. Kiểm tra mạng và địa chỉ API."),
+                    )
                 }
-                return body
-            }
-        } catch (error: ApiException) {
-            throw error
-        } catch (error: IOException) {
-            throw ApiException(0, "Không kết nối được tới dịch vụ AI. Kiểm tra mạng và địa chỉ API.")
-        }
-    }
 
-    private fun executeBytesOnce(client: OkHttpClient, request: Request): ByteArray {
-        try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val body = response.body?.string().orEmpty()
-                    throw ApiException(response.code, friendlyError(response.code, body))
+                override fun onResponse(call: Call, response: Response) {
+                    if (!continuation.isActive) {
+                        response.close()
+                        return
+                    }
+                    try {
+                        response.use { result ->
+                            val body = result.body?.string().orEmpty()
+                            if (!continuation.isActive) return
+                            if (!result.isSuccessful) {
+                                continuation.resumeWithException(
+                                    ApiException(result.code, friendlyError(result.code, body)),
+                                )
+                            } else {
+                                continuation.resume(body)
+                            }
+                        }
+                    } catch (error: IOException) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                ApiException(0, "Không kết nối được tới dịch vụ AI. Kiểm tra mạng và địa chỉ API."),
+                            )
+                        }
+                    } catch (error: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
                 }
-                return response.body?.bytes() ?: ByteArray(0)
-            }
-        } catch (error: ApiException) {
-            throw error
-        } catch (error: IOException) {
-            throw ApiException(0, "Không kết nối được tới dịch vụ AI. Kiểm tra mạng và địa chỉ API.")
+            })
         }
-    }
+
+    private suspend fun executeBytesOnce(client: OkHttpClient, request: Request): ByteArray =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!continuation.isActive) return
+                    continuation.resumeWithException(
+                        ApiException(0, "Không kết nối được tới dịch vụ AI. Kiểm tra mạng và địa chỉ API."),
+                    )
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (!continuation.isActive) {
+                        response.close()
+                        return
+                    }
+                    try {
+                        response.use { result ->
+                            if (!result.isSuccessful) {
+                                val body = result.body?.string().orEmpty()
+                                if (continuation.isActive) {
+                                    continuation.resumeWithException(
+                                        ApiException(result.code, friendlyError(result.code, body)),
+                                    )
+                                }
+                            } else {
+                                val bytes = result.body?.bytes() ?: ByteArray(0)
+                                if (continuation.isActive) continuation.resume(bytes)
+                            }
+                        }
+                    } catch (error: IOException) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                ApiException(0, "Không kết nối được tới dịch vụ AI. Kiểm tra mạng và địa chỉ API."),
+                            )
+                        }
+                    } catch (error: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
+                }
+            })
+        }
 
     private fun friendlyError(code: Int, body: String): String {
         if (code == 0) return "Không kết nối được tới dịch vụ AI. Kiểm tra mạng và địa chỉ API."

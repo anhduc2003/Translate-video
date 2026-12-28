@@ -19,14 +19,17 @@ import com.translatevideo.app.domain.model.PipelineProgress
 import com.translatevideo.app.domain.model.PipelineRequest
 import com.translatevideo.app.domain.pipeline.PipelineException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as CoroutineJob
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Collections
@@ -54,9 +57,10 @@ class ProcessingService : Service() {
                     continue
                 }
                 if (cancelledIds.remove(jobId)) continue
-                currentJobId = jobId
-                val handle = serviceScope.launch { processJob(jobId) }
+                val handle = serviceScope.launch(start = CoroutineStart.LAZY) { processJob(jobId) }
                 currentJobHandle = handle
+                currentJobId = jobId
+                handle.start()
                 handle.join()
                 currentJobHandle = null
                 currentJobId = null
@@ -113,18 +117,26 @@ class ProcessingService : Service() {
             currentJobHandle?.cancel()
         } else {
             cancelledIds += jobId
-            serviceScope.launch {
+        }
+        serviceScope.launch {
+            withContext(NonCancellable) {
                 runCatching { container.jobRepository.markCancelled(jobId) }
             }
         }
     }
 
     private suspend fun processJob(jobId: String) {
+        if (cancelledIds.remove(jobId)) {
+            withContext(NonCancellable) {
+                runCatching { container.jobRepository.markCancelled(jobId) }
+            }
+            return
+        }
         val job = container.jobRepository.getJob(jobId) ?: return
         if (job.status == com.translatevideo.app.domain.model.JobStatus.COMPLETED) return
         acquireWakeLock()
         try {
-            container.jobRepository.markRunning(jobId)
+            if (!container.jobRepository.markRunning(jobId)) return
             val settings = container.settingsRepository.current()
             val apiKey = container.settingsRepository.apiKey()
             val inputPath = resolveInputPath(job)
@@ -153,15 +165,24 @@ class ProcessingService : Service() {
             }
             notifications.updateProgress(job.title, 99, "Đang lưu video vào thư viện...", jobId)
             val outputUri = container.outputPublisher.publish(File(result.outputFile), job.title)
-            container.jobRepository.markCompleted(jobId, result, outputUri)
-            container.jobRepository.cleanupTempFiles(jobId)
-            notifications.notifyDone(jobId, job.title)
+            val completed = container.jobRepository.markCompleted(jobId, result, outputUri)
+            if (completed) {
+                container.jobRepository.cleanupTempFiles(jobId)
+                notifications.notifyDone(jobId, job.title)
+            } else {
+                container.outputPublisher.deletePublished(outputUri)
+                notifications.cancelProgress()
+            }
         } catch (error: CancellationException) {
-            runCatching { container.jobRepository.markCancelled(jobId) }
+            withContext(NonCancellable) {
+                runCatching { container.jobRepository.markCancelled(jobId) }
+            }
             notifications.cancelProgress()
         } catch (error: Exception) {
             Log.e(TAG, "Xử lý video thất bại", error)
-            runCatching { container.jobRepository.markFailed(jobId, friendlyMessage(error)) }
+            withContext(NonCancellable) {
+                runCatching { container.jobRepository.markFailed(jobId, friendlyMessage(error)) }
+            }
             notifications.cancelProgress()
         } finally {
             releaseWakeLock()

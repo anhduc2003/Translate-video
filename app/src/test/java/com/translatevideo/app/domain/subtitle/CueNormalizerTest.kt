@@ -69,4 +69,19 @@ class CueNormalizerTest {
         val cues = listOf(SubtitleCue(1_000, 2_500, "Xin chào"))
         assertEquals(cues, CueNormalizer.normalize(cues, durationMs = 5_000))
     }
+
+    @Test
+    fun preservesAllTextWhenShortCueNeedsSplitting() {
+        val text = List(30) { "word" }.joinToString(" ")
+        val cues = listOf(SubtitleCue(0, 300, text))
+        val result = CueNormalizer.normalize(cues, durationMs = 5_000)
+        assertTrue(result.size >= 2)
+        assertEquals(text, result.joinToString(" ") { it.text })
+        assertEquals(0, result.first().startMs)
+        assertEquals(300, result.last().endMs)
+        assertTrue(result.all { it.endMs > it.startMs })
+        for (i in 1 until result.size) {
+            assertTrue(result[i].startMs >= result[i - 1].endMs)
+        }
+    }
 }

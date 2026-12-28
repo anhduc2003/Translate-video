@@ -95,6 +95,8 @@ object CueNormalizer {
             chunks.add(index + 1, second)
         }
         if (chunks.size <= 1) return listOf(cue)
+        if (duration < chunks.size) return listOf(cue)
+        val minChunkDuration = min(minDurationMs, max(1L, duration / chunks.size)).coerceAtLeast(1L)
 
         val totalChars = chunks.sumOf { it.length }.coerceAtLeast(1)
         val result = mutableListOf<SubtitleCue>()
@@ -108,8 +110,8 @@ object CueNormalizer {
             val chunkDuration = if (isLast) {
                 remainingDuration
             } else {
-                max(minDurationMs, proportional).coerceAtMost(
-                    max(minDurationMs, remainingDuration - minDurationMs * (remainingChunks - 1)),
+                max(minChunkDuration, proportional).coerceAtMost(
+                    max(minChunkDuration, remainingDuration - minChunkDuration * (remainingChunks - 1)),
                 )
             }
             val end = if (isLast) cue.endMs else min(cue.endMs, cursor + chunkDuration)

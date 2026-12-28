@@ -20,10 +20,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class JobRepository(
     private val context: Context,
@@ -33,6 +36,9 @@ class JobRepository(
 ) {
     private val jobsDir = File(context.filesDir, "jobs")
     private val cueListType = object : TypeToken<List<CuePair>>() {}.type
+    private val updateMutex = Mutex()
+    private val cleanupMutex = Mutex()
+    private val activeJobs = ConcurrentHashMap.newKeySet<String>()
 
     fun observeJobs(): Flow<List<Job>> = dao.observeAll()
         .map { entities -> entities.map { it.toDomain() } }
@@ -85,16 +91,27 @@ class JobRepository(
         }
     }
 
-    suspend fun markRunning(id: String) {
-        update(id) { entity ->
-            entity.copy(
-                status = JobStatus.RUNNING.name,
-                stage = PipelineStage.PREPARING.name,
-                progress = 0f,
-                statusMessage = "Đang chuẩn bị xử lý...",
-                errorMessage = null,
-                updatedAt = System.currentTimeMillis(),
-            )
+    suspend fun markRunning(id: String): Boolean = cleanupMutex.withLock {
+        activeJobs += id
+        try {
+            var started = false
+            update(id) { entity ->
+                if (entity.status != JobStatus.QUEUED.name) return@update entity
+                started = true
+                entity.copy(
+                    status = JobStatus.RUNNING.name,
+                    stage = PipelineStage.PREPARING.name,
+                    progress = 0f,
+                    statusMessage = "Đang chuẩn bị xử lý...",
+                    errorMessage = null,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            }
+            if (!started) activeJobs -= id
+            started
+        } catch (error: Throwable) {
+            activeJobs -= id
+            throw error
         }
     }
 
@@ -112,75 +129,108 @@ class JobRepository(
         }
     }
 
-    suspend fun markCompleted(id: String, result: PipelineResult, outputUri: String?) {
-        update(id) { entity ->
-            val now = System.currentTimeMillis()
-            entity.copy(
-                status = JobStatus.COMPLETED.name,
-                stage = PipelineStage.DONE.name,
-                progress = 1f,
-                statusMessage = "Hoàn tất",
-                errorMessage = null,
-                durationMs = result.durationMs,
-                sourceLanguage = result.detectedLanguage.code,
-                subtitleSource = result.subtitleSource.name,
-                cueCount = result.cues.size,
-                translatedCueCount = result.cues.size,
-                voiceName = result.voiceName,
-                cuesJson = gson.toJson(result.cues),
-                outputPath = result.outputFile,
-                outputUri = outputUri,
-                completedAt = now,
-                updatedAt = now,
-                fileSizeBytes = result.fileSizeBytes,
-            )
+    suspend fun markCompleted(id: String, result: PipelineResult, outputUri: String?): Boolean =
+        cleanupMutex.withLock {
+            try {
+                var completed = false
+                update(id) { entity ->
+                    if (entity.status != JobStatus.RUNNING.name) return@update entity
+                    completed = true
+                    val now = System.currentTimeMillis()
+                    entity.copy(
+                        status = JobStatus.COMPLETED.name,
+                        stage = PipelineStage.DONE.name,
+                        progress = 1f,
+                        statusMessage = "Hoàn tất",
+                        errorMessage = null,
+                        durationMs = result.durationMs,
+                        sourceLanguage = result.detectedLanguage.code,
+                        subtitleSource = result.subtitleSource.name,
+                        cueCount = result.cues.size,
+                        translatedCueCount = result.cues.size,
+                        voiceName = result.voiceName,
+                        cuesJson = gson.toJson(result.cues),
+                        outputPath = result.outputFile,
+                        outputUri = outputUri,
+                        completedAt = now,
+                        updatedAt = now,
+                        fileSizeBytes = result.fileSizeBytes,
+                    )
+                }
+                completed
+            } finally {
+                activeJobs -= id
+            }
         }
-    }
 
     suspend fun markFailed(id: String, message: String) {
-        update(id) { entity ->
-            entity.copy(
-                status = JobStatus.FAILED.name,
-                statusMessage = "Xử lý thất bại",
-                errorMessage = message,
-                updatedAt = System.currentTimeMillis(),
-            )
+        cleanupMutex.withLock {
+            try {
+                update(id) { entity ->
+                    if (entity.status != JobStatus.RUNNING.name && entity.status != JobStatus.QUEUED.name) {
+                        return@update entity
+                    }
+                    entity.copy(
+                        status = JobStatus.FAILED.name,
+                        statusMessage = "Xử lý thất bại",
+                        errorMessage = message,
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                }
+            } finally {
+                activeJobs -= id
+            }
         }
     }
 
     suspend fun markCancelled(id: String) {
-        update(id) { entity ->
-            entity.copy(
-                status = JobStatus.CANCELLED.name,
-                statusMessage = "Đã hủy xử lý",
-                errorMessage = null,
-                updatedAt = System.currentTimeMillis(),
-            )
+        cleanupMutex.withLock {
+            try {
+                update(id) { entity ->
+                    if (entity.status != JobStatus.RUNNING.name && entity.status != JobStatus.QUEUED.name) {
+                        return@update entity
+                    }
+                    entity.copy(
+                        status = JobStatus.CANCELLED.name,
+                        statusMessage = "Đã hủy xử lý",
+                        errorMessage = null,
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                }
+            } finally {
+                activeJobs -= id
+            }
         }
     }
 
     suspend fun retryJob(id: String) {
-        update(id) { entity ->
-            entity.outputPath?.let { runCatching { File(it).delete() } }
-            entity.copy(
-                status = JobStatus.QUEUED.name,
-                stage = PipelineStage.PREPARING.name,
-                progress = 0f,
-                statusMessage = "Đang chờ xử lý...",
-                errorMessage = null,
-                durationMs = 0L,
-                sourceLanguage = null,
-                subtitleSource = null,
-                cueCount = 0,
-                translatedCueCount = 0,
-                voiceName = null,
-                cuesJson = null,
-                outputPath = null,
-                outputUri = null,
-                completedAt = null,
-                fileSizeBytes = null,
-                updatedAt = System.currentTimeMillis(),
-            )
+        cleanupMutex.withLock {
+            activeJobs -= id
+            update(id) { entity ->
+                if (entity.status != JobStatus.FAILED.name && entity.status != JobStatus.CANCELLED.name) {
+                    return@update entity
+                }
+                entity.outputPath?.let { runCatching { File(it).delete() } }
+                entity.copy(
+                    status = JobStatus.QUEUED.name,
+                    stage = PipelineStage.PREPARING.name,
+                    progress = 0f,
+                    statusMessage = "Đang chờ xử lý...",
+                    errorMessage = null,
+                    durationMs = 0L,
+                    sourceLanguage = null,
+                    subtitleSource = null,
+                    cueCount = 0,
+                    translatedCueCount = 0,
+                    voiceName = null,
+                    cuesJson = null,
+                    outputPath = null,
+                    outputUri = null,
+                    completedAt = null,
+                    fileSizeBytes = null,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            }
         }
     }
 
@@ -195,12 +245,17 @@ class JobRepository(
     }
 
     suspend fun deleteJob(id: String) {
-        val entity = dao.getById(id)
-        if (entity != null) {
-            outputPublisher.deletePublished(entity.outputUri)
+        cleanupMutex.withLock {
+            updateMutex.withLock {
+                activeJobs -= id
+                val entity = dao.getById(id)
+                if (entity != null) {
+                    outputPublisher.deletePublished(entity.outputUri)
+                }
+                runCatching { jobDir(id).deleteRecursively() }
+                dao.deleteById(id)
+            }
         }
-        runCatching { jobDir(id).deleteRecursively() }
-        dao.deleteById(id)
     }
 
     suspend fun cleanupTempFiles(id: String) {
@@ -211,9 +266,14 @@ class JobRepository(
     }
 
     suspend fun cleanupAllTempFiles() {
-        withContext(Dispatchers.IO) {
-            jobsDir.listFiles()?.forEach { dir ->
-                TEMP_NAMES.forEach { name -> runCatching { File(dir, name).deleteRecursively() } }
+        cleanupMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val active = activeJobs.toSet() +
+                    runCatching { dao.getActive().map { it.id } }.getOrDefault(emptyList())
+                jobsDir.listFiles()?.forEach { dir ->
+                    if (dir.name in active) return@forEach
+                    TEMP_NAMES.forEach { name -> runCatching { File(dir, name).deleteRecursively() } }
+                }
             }
         }
     }
@@ -268,9 +328,11 @@ class JobRepository(
     }
 
     private suspend fun update(id: String, transform: (JobEntity) -> JobEntity) {
-        val current = dao.getById(id) ?: return
-        val updated = transform(current)
-        if (updated != current) dao.upsert(updated)
+        updateMutex.withLock {
+            val current = dao.getById(id) ?: return
+            val updated = transform(current)
+            if (updated != current) dao.upsert(updated)
+        }
     }
 
     private fun JobEntity.toDomain(): Job {

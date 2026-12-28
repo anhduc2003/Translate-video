@@ -1,0 +1,233 @@
+package com.translatevideo.app.service
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.arthenica.ffmpegkit.FFmpegKitConfig
+import com.translatevideo.app.TranslateVideoApp
+import com.translatevideo.app.data.di.AppContainer
+import com.translatevideo.app.domain.model.Job
+import com.translatevideo.app.domain.model.PipelineProgress
+import com.translatevideo.app.domain.model.PipelineRequest
+import com.translatevideo.app.domain.pipeline.PipelineException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job as CoroutineJob
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.Collections
+
+class ProcessingService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val queue = Channel<String>(Channel.UNLIMITED)
+    private val cancelledIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private lateinit var container: AppContainer
+    private lateinit var notifications: NotificationHelper
+    @Volatile private var currentJobId: String? = null
+    @Volatile private var currentJobHandle: CoroutineJob? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        container = (application as TranslateVideoApp).container
+        notifications = NotificationHelper(this)
+        notifications.createChannels()
+        serviceScope.launch {
+            while (isActive) {
+                val jobId = withTimeoutOrNull(500L) { queue.receive() }
+                if (jobId == null) {
+                    if (currentJobId == null) break
+                    continue
+                }
+                if (cancelledIds.remove(jobId)) continue
+                currentJobId = jobId
+                val handle = serviceScope.launch { processJob(jobId) }
+                currentJobHandle = handle
+                handle.join()
+                currentJobHandle = null
+                currentJobId = null
+            }
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        val jobId = intent?.getStringExtra(EXTRA_JOB_ID)
+        if (jobId.isNullOrBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_CANCEL) {
+            handleCancel(jobId)
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_START) {
+            val title = intent.getStringExtra(EXTRA_JOB_TITLE).orEmpty().ifBlank { "Video" }
+            startForegroundCompat(jobId, title)
+            queue.trySend(jobId)
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        releaseWakeLock()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startForegroundCompat(jobId: String, title: String) {
+        val notification = notifications.buildProgressNotification(
+            title = title,
+            percent = 0,
+            message = "Đang chuẩn bị xử lý...",
+            jobId = jobId,
+        )
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NotificationHelper.PROGRESS_NOTIFICATION_ID, notification, type)
+    }
+
+    private fun handleCancel(jobId: String) {
+        if (currentJobId == jobId) {
+            currentJobHandle?.cancel()
+        } else {
+            cancelledIds += jobId
+            serviceScope.launch {
+                runCatching { container.jobRepository.markCancelled(jobId) }
+            }
+        }
+    }
+
+    private suspend fun processJob(jobId: String) {
+        val job = container.jobRepository.getJob(jobId) ?: return
+        if (job.status == com.translatevideo.app.domain.model.JobStatus.COMPLETED) return
+        acquireWakeLock()
+        try {
+            container.jobRepository.markRunning(jobId)
+            val settings = container.settingsRepository.current()
+            val apiKey = container.settingsRepository.apiKey()
+            val inputPath = resolveInputPath(job)
+            val request = PipelineRequest(
+                jobId = jobId,
+                title = job.title,
+                sourceUri = job.sourceUri,
+                inputPath = inputPath,
+                jobDir = container.jobRepository.jobDir(jobId).absolutePath,
+                settings = settings,
+                apiKey = apiKey,
+            )
+            var lastUpdateAt = 0L
+            var lastPercent = -1
+            val result = container.pipeline.run(request) { progress ->
+                val now = System.currentTimeMillis()
+                val percent = (progress.overallProgress * 100).toInt().coerceIn(0, 100)
+                if (now - lastUpdateAt >= 250L || percent != lastPercent) {
+                    lastUpdateAt = now
+                    lastPercent = percent
+                    serviceScope.launch {
+                        runCatching { container.jobRepository.updateProgress(jobId, progress) }
+                    }
+                    notifications.updateProgress(job.title, percent, progress.message, jobId)
+                }
+            }
+            notifications.updateProgress(job.title, 99, "Đang lưu video vào thư viện...", jobId)
+            val outputUri = container.outputPublisher.publish(File(result.outputFile), job.title)
+            container.jobRepository.markCompleted(jobId, result, outputUri)
+            container.jobRepository.cleanupTempFiles(jobId)
+            notifications.notifyDone(jobId, job.title)
+        } catch (error: CancellationException) {
+            runCatching { container.jobRepository.markCancelled(jobId) }
+            notifications.cancelProgress()
+        } catch (error: Exception) {
+            Log.e(TAG, "Xử lý video thất bại", error)
+            runCatching { container.jobRepository.markFailed(jobId, friendlyMessage(error)) }
+            notifications.cancelProgress()
+        } finally {
+            releaseWakeLock()
+        }
+    }
+
+    private fun resolveInputPath(job: Job): String {
+        val local = job.localInputPath?.let { File(it) }
+        if (local != null && local.exists()) return local.absolutePath
+        val uri = Uri.parse(job.sourceUri)
+        return when (uri.scheme) {
+            "file" -> uri.path ?: job.sourceUri
+            "content" -> runCatching { FFmpegKitConfig.getSafParameterForRead(this, uri) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: job.sourceUri
+            else -> job.sourceUri
+        }
+    }
+
+    private fun friendlyMessage(error: Throwable): String {
+        val raw = when (error) {
+            is PipelineException -> error.message
+            else -> error.message ?: "Đã xảy ra lỗi không xác định."
+        }.orEmpty().trim()
+        return raw.ifBlank { "Đã xảy ra lỗi không xác định." }.take(1_200)
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        runCatching {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ViDub:processing").apply {
+                setReferenceCounted(false)
+                acquire(6 * 60 * 60 * 1000L)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
+    }
+
+    companion object {
+        private const val TAG = "ProcessingService"
+        const val ACTION_START = "com.translatevideo.app.action.START_PROCESSING"
+        const val ACTION_CANCEL = "com.translatevideo.app.action.CANCEL_PROCESSING"
+        const val EXTRA_JOB_ID = "job_id"
+        const val EXTRA_JOB_TITLE = "job_title"
+
+        fun start(context: Context, jobId: String, title: String) {
+            val intent = Intent(context, ProcessingService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_JOB_ID, jobId)
+                putExtra(EXTRA_JOB_TITLE, title)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun cancel(context: Context, jobId: String) {
+            val intent = Intent(context, ProcessingService::class.java).apply {
+                action = ACTION_CANCEL
+                putExtra(EXTRA_JOB_ID, jobId)
+            }
+            runCatching { context.startService(intent) }
+        }
+    }
+}

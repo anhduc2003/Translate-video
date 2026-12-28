@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Translate Video</string>
+    <string name="notification_channel_progress">Tiến trình xử lý</string>
+    <string name="notification_channel_progress_desc">Hiển thị tiến độ dịch và lồng tiếng video</string>
+    <string name="notification_channel_done">Video hoàn tất</string>
+    <string name="notification_channel_done_desc">Thông báo khi video đã được lồng tiếng xong</string>
+</resources>

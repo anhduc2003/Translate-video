@@ -26,6 +26,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -197,28 +199,43 @@ class ProcessingService : Service() {
             "file" -> uri.path ?: job.sourceUri
             "content" -> {
                 val destination = File(container.jobRepository.jobDir(job.id), "input.mp4")
-                if (destination.exists() && destination.length() > 0L) {
-                    return@withContext destination.absolutePath
-                }
+                val part = File(destination.parentFile, destination.name + ".part")
+                runCatching { part.delete() }
                 val input = runCatching { contentResolver.openInputStream(uri) }.getOrNull()
                     ?: throw PipelineException(
                         "Không thể đọc video đã chọn. Hãy chọn lại video hoặc cấp quyền truy cập.",
                     )
                 try {
                     input.use { source ->
-                        FileOutputStream(destination).use { output ->
-                            source.copyTo(output, 1024 * 1024)
+                        FileOutputStream(part).use { output ->
+                            val buffer = ByteArray(1024 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val read = source.read(buffer)
+                                if (read < 0) break
+                                if (read > 0) output.write(buffer, 0, read)
+                            }
+                            output.flush()
                         }
                     }
-                } catch (error: Exception) {
+                    if (part.length() <= 0L) {
+                        throw PipelineException("Video đã chọn rỗng hoặc không hợp lệ.")
+                    }
                     runCatching { destination.delete() }
+                    if (!part.renameTo(destination)) {
+                        throw PipelineException("Không thể hoàn tất sao chép video đã chọn.")
+                    }
+                    destination.absolutePath
+                } catch (error: CancellationException) {
+                    runCatching { part.delete() }
+                    throw error
+                } catch (error: PipelineException) {
+                    runCatching { part.delete() }
+                    throw error
+                } catch (error: Exception) {
+                    runCatching { part.delete() }
                     throw PipelineException("Không thể sao chép video đã chọn vào bộ nhớ ứng dụng.", error)
                 }
-                if (destination.length() <= 0L) {
-                    runCatching { destination.delete() }
-                    throw PipelineException("Video đã chọn rỗng hoặc không hợp lệ.")
-                }
-                destination.absolutePath
             }
             else -> job.sourceUri
         }

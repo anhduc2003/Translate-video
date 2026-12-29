@@ -11,7 +11,6 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.translatevideo.app.TranslateVideoApp
 import com.translatevideo.app.data.di.AppContainer
 import com.translatevideo.app.domain.model.Job
@@ -32,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Collections
 
 class ProcessingService : Service() {
@@ -189,16 +189,37 @@ class ProcessingService : Service() {
         }
     }
 
-    private fun resolveInputPath(job: Job): String {
+    private suspend fun resolveInputPath(job: Job): String = withContext(Dispatchers.IO) {
         val local = job.localInputPath?.let { File(it) }
-        if (local != null && local.exists()) return local.absolutePath
+        if (local != null && local.exists()) return@withContext local.absolutePath
         val uri = Uri.parse(job.sourceUri)
-        return when (uri.scheme) {
+        when (uri.scheme) {
             "file" -> uri.path ?: job.sourceUri
-            "content" -> runCatching { FFmpegKitConfig.getSafParameterForRead(this, uri) }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?: job.sourceUri
+            "content" -> {
+                val destination = File(container.jobRepository.jobDir(job.id), "input.mp4")
+                if (destination.exists() && destination.length() > 0L) {
+                    return@withContext destination.absolutePath
+                }
+                val input = runCatching { contentResolver.openInputStream(uri) }.getOrNull()
+                    ?: throw PipelineException(
+                        "Không thể đọc video đã chọn. Hãy chọn lại video hoặc cấp quyền truy cập.",
+                    )
+                try {
+                    input.use { source ->
+                        FileOutputStream(destination).use { output ->
+                            source.copyTo(output, 1024 * 1024)
+                        }
+                    }
+                } catch (error: Exception) {
+                    runCatching { destination.delete() }
+                    throw PipelineException("Không thể sao chép video đã chọn vào bộ nhớ ứng dụng.", error)
+                }
+                if (destination.length() <= 0L) {
+                    runCatching { destination.delete() }
+                    throw PipelineException("Video đã chọn rỗng hoặc không hợp lệ.")
+                }
+                destination.absolutePath
+            }
             else -> job.sourceUri
         }
     }

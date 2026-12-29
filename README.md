@@ -45,7 +45,7 @@ flowchart LR
 
 ### Luồng xử lý chi tiết
 
-1. **Chuẩn bị**: `FFprobeKit` đọc thời lượng, codec video, audio và danh sách track phụ đề. Nếu đường dẫn SAF không đọc được, ứng dụng tự sao chép video vào bộ nhớ riêng rồi thử lại.
+1. **Chuẩn bị**: video chọn qua SAF/content URI được sao chép vào bộ nhớ riêng của ứng dụng trước khi xử lý để FFmpeg đọc ổn định qua nhiều lệnh; sau đó `FFprobeKit` đọc thời lượng, codec video, audio và danh sách track phụ đề.
 2. **Nhận dạng phụ đề**:
    - Có track phụ đề văn bản → trích xuất sang SRT bằng FFmpeg, parse SRT/VTT/ASS, chuẩn hóa thời gian, gộp/tách câu dài.
    - Không có phụ đề → trích xuất âm thanh 16 kHz mono. Chế độ ngoại tuyến dùng Vosk; chế độ AI dùng Whisper API (tự chia đoạn 10 phút nếu tệp MP3 > 24 MB).

@@ -199,12 +199,15 @@ class FfmpegMediaEngine(private val context: Context) : MediaEngine {
                 if (ReturnCode.isSuccess(finished.returnCode)) {
                     continuation.resumeWith(Result.success(Unit))
                 } else {
-                    val tail = synchronized(logs) { logs.takeLast(14).joinToString("\n") }.takeLast(1600)
+                    val tail = synchronized(logs) { logs.takeLast(14).joinToString("\n") }
+                        .takeLast(1600)
+                        .ifBlank { finished.allLogsAsString.orEmpty().trim().takeLast(1600) }
+                    val stack = finished.failStackTrace.orEmpty().trim().takeLast(600)
                     val code = finished.returnCode?.value ?: -1
-                    val message = if (tail.isBlank()) {
-                        "FFmpeg thất bại (mã $code)."
-                    } else {
-                        "FFmpeg thất bại (mã $code):\n$tail"
+                    val message = when {
+                        tail.isNotBlank() -> "FFmpeg thất bại (mã $code):\n$tail"
+                        stack.isNotBlank() -> "FFmpeg thất bại (mã $code):\n$stack"
+                        else -> "FFmpeg thất bại (mã $code)."
                     }
                     continuation.resumeWith(Result.failure(PipelineException(message)))
                 }

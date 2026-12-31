@@ -74,15 +74,14 @@ object FfmpegCommandBuilder {
             args += listOf("-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2")
         }
         if (needsEncode) {
-            val qualityArgs = when (spec.dubbingQuality) {
-                DubbingQuality.HIGH -> listOf("-preset", "medium", "-crf", "20")
-                DubbingQuality.STANDARD -> listOf("-preset", "veryfast", "-crf", "23")
+            val bitrateKbps = if (burnIn) {
+                defaultBitrateKbps(spec.height)
+            } else {
+                spec.sourceBitrate?.let { (it / 1000L).toInt().coerceIn(1_500, 6_000) } ?: defaultBitrateKbps(spec.height)
             }
             args += listOf(
-                "-c:v", "libx264",
-            )
-            args += qualityArgs
-            args += listOf(
+                "-c:v", "libopenh264",
+                "-b:v", "${bitrateKbps}k",
                 "-pix_fmt", "yuv420p",
                 "-g", "48",
             )

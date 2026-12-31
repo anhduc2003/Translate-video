@@ -209,7 +209,7 @@ class FfmpegMediaEngine(private val context: Context) : MediaEngine {
         if (filter != null) {
             args += listOf("-vf", filter)
         }
-        args += listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "copy", "-movflags", "+faststart")
+        args += listOf("-c:v", "libopenh264", "-b:v", "2500k", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart")
         args += output.absolutePath
         runFfmpeg(args, durationMs = 0L, onProgress)
         return output

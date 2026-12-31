@@ -14,12 +14,12 @@ import com.arthenica.ffmpegkit.StatisticsCallback
 import com.translatevideo.app.domain.media.ExportSpec
 import com.translatevideo.app.domain.media.FfmpegCommandBuilder
 import com.translatevideo.app.domain.model.MediaInfo
-import com.translatevideo.app.domain.model.RedactionRegion
 import com.translatevideo.app.domain.model.SubtitleMode
-import com.translatevideo.app.domain.model.SubtitleRedactionMode
 import com.translatevideo.app.domain.model.SubtitleStreamInfo
 import com.translatevideo.app.domain.pipeline.MediaEngine
 import com.translatevideo.app.domain.pipeline.PipelineException
+import com.translatevideo.app.domain.pipeline.RedactionRegion
+import com.translatevideo.app.domain.pipeline.SubtitleRedactionMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -192,7 +192,7 @@ class FfmpegMediaEngine(private val context: Context) : MediaEngine {
         output: File,
         mode: SubtitleRedactionMode,
         regions: List<RedactionRegion>,
-        onProgress: (Float) -> Unit = {},
+        onProgress: (Float) -> Unit,
     ): File {
         output.parentFile?.mkdirs()
         val filter = when (mode) {
@@ -279,6 +279,7 @@ class FfmpegMediaEngine(private val context: Context) : MediaEngine {
         runFfmpeg(args, durationMs, onProgress)
     }
 
+    companion object {
         private const val TAG = "FfmpegMediaEngine"
     }
 }

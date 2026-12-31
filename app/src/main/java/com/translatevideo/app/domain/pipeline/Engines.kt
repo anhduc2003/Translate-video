@@ -34,14 +34,6 @@ interface MediaEngine {
         regions: List<RedactionRegion>,
         onProgress: (Float) -> Unit = {},
     ): File
-    suspend fun runFfmpegInternal(args: List<String>, durationMs: Long, onProgress: (Float) -> Unit)
-    suspend fun redactSubtitles(
-        input: File,
-        output: File,
-        mode: SubtitleRedactionMode,
-        regions: List<RedactionRegion>,
-        onProgress: (Float) -> Unit = {},
-    ): File
 }
 
 interface SpeechRecognizerEngine {

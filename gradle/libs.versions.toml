@@ -14,6 +14,7 @@ okhttp = "4.12.0"
 gson = "2.11.0"
 mlkitTranslate = "17.0.3"
 mlkitLanguageId = "17.0.6"
+mlkitTextRecognition = "16.0.1"
 vosk = "0.3.75"
 ffmpegKit = "8.1.9"
 junit = "4.13.2"
@@ -44,6 +45,7 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
 mlkit-language-id = { group = "com.google.mlkit", name = "language-id", version.ref = "mlkitLanguageId" }
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "vosk" }
 ffmpeg-kit-full = { group = "dev.ffmpegkit-maintained", name = "ffmpeg-kit-full", version.ref = "ffmpegKit" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

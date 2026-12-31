@@ -93,6 +93,7 @@ dependencies {
 
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.language.id)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.vosk.android)
     implementation(libs.ffmpeg.kit.full)
 

@@ -3,7 +3,6 @@ package com.translatevideo.app.engine.ocr
 import com.translatevideo.app.domain.pipeline.MediaEngine
 import com.translatevideo.app.domain.pipeline.PipelineException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 

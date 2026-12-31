@@ -3,16 +3,19 @@ package com.translatevideo.app.engine.ocr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.input.ImageInputOption
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.translatevideo.app.domain.model.SubtitleCue
 import com.translatevideo.app.domain.pipeline.OcrEngine
 import com.translatevideo.app.domain.pipeline.OcrResult
+import com.translatevideo.app.engine.util.awaitResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 class MlKitOcrEngine(private val context: Context) : OcrEngine {
     private val recognizer: TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -36,8 +39,15 @@ class MlKitOcrEngine(private val context: Context) : OcrEngine {
         var processed = 0
         for ((index, frame) in frames.withIndex()) {
             val bitmap = BitmapFactory.decodeFile(frame.absolutePath) ?: continue
-            val result = runCatching { recognizer.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0)) }.getOrNull()
-            val text = result?.text?.trim().orEmpty()
+            val text = try {
+                recognizer.process(InputImage.fromBitmap(bitmap, 0)).awaitResult().text.trim()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                ""
+            } finally {
+                bitmap.recycle()
+            }
             if (text.isNotBlank()) {
                 // Frame index * 1000ms approximation; caller should pass real timestamps if available.
                 val startMs = index.toLong() * 1000L
@@ -46,7 +56,6 @@ class MlKitOcrEngine(private val context: Context) : OcrEngine {
             }
             processed++
             onProgress(processed.toFloat() / frames.size)
-            bitmap.recycle()
         }
 
         outputSrt.parentFile?.mkdirs()

@@ -154,6 +154,24 @@ enum class DubbingQuality(val label: String) {
     HIGH("Chất lượng cao"),
 }
 
+enum class AudioMode(val label: String) {
+    MIX("Lồng tiếng + giữ âm gốc"),
+    REPLACE("Thay thế âm gốc"),
+}
+
+enum class SubtitleMode(val label: String) {
+    BURN_IN("Ghi cứng vào video"),
+    SOFT("Track phụ đề mềm"),
+    BOTH("Ghi cứng + track mềm"),
+    NONE("Không xuất phụ đề"),
+}
+
+enum class SubtitleSize(val label: String, val fontSize: Int) {
+    SMALL("Nhỏ", 16),
+    MEDIUM("Vừa", 19),
+    LARGE("Lớn", 23),
+}
+
 data class AppSettings(
     val sourceLanguage: SourceLanguage = SourceLanguage.AUTO,
     val translationEngine: TranslationEngine = TranslationEngine.ON_DEVICE,

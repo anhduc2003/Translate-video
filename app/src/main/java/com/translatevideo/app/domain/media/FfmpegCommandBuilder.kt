@@ -38,7 +38,7 @@ object FfmpegCommandBuilder {
             throw IllegalArgumentException("Thiếu tệp phụ đề tiếng Việt để xuất video.")
         }
 
-        val inputForExport = spec.redactedVideoPath.takeIf { it.isNotBlank() } ?: spec.inputPath
+        val inputForExport = spec.redactedVideoPath?.takeIf { it.isNotBlank() } ?: spec.inputPath
 
         val args = mutableListOf<String>()
         args += listOf("-y", "-hide_banner", "-i", inputForExport)
@@ -74,11 +74,6 @@ object FfmpegCommandBuilder {
             args += listOf("-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2")
         }
         if (needsEncode) {
-            val bitrateKbps = if (burnIn) {
-                defaultBitrateKbps(spec.height)
-            } else {
-                spec.sourceBitrate?.let { (it / 1000L).toInt().coerceIn(1_500, 6_000) } ?: defaultBitrateKbps(spec.height)
-            }
             val qualityArgs = when (spec.dubbingQuality) {
                 DubbingQuality.HIGH -> listOf("-preset", "medium", "-crf", "20")
                 DubbingQuality.STANDARD -> listOf("-preset", "veryfast", "-crf", "23")

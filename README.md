@@ -68,7 +68,7 @@ flowchart LR
 | Lưu trữ | Room (lịch sử job), DataStore (cài đặt), Android Keystore (API key) |
 | Media | FFmpegKit maintained 8.1.9 (`dev.ffmpegkit-maintained:ffmpeg-kit-full`), Media3 ExoPlayer |
 | Nhận dạng giọng nói | Vosk Android 0.3.75 (ngoại tuyến), Whisper API tương thích OpenAI (trực tuyến) |
-| Dịch | ML Kit Translate 17.0.3 + Language ID 17.0.6, Chat Completions API (tùy chọn) |
+| Dịch / OCR | ML Kit Translate 17.0.3 + Language ID 17.0.6 + Text Recognition 16.0.1, Chat Completions API (tùy chọn) |
 | Giọng đọc | Android TextToSpeech (`vi-VN`), OpenAI-compatible `/audio/speech` (tùy chọn) |
 | Mạng | OkHttp 4, Gson |
 | Phông chữ | Be Vietnam Pro (OFL) — dùng cho UI và phụ đề ghi cứng |
@@ -172,7 +172,7 @@ Các endpoint được gọi:
   - Parse WAV 8/16/24/32-bit PCM & float, resample; trộn clip theo timeline, cắt theo slot, chèn silence.
   - Hủy yêu cầu HTTP đang chờ của AI sẽ hủy luôn OkHttp call bên dưới.
 - **Android Lint** (`./gradlew :app:lintDebug`): không còn lỗi.
-- **Build APK debug** thành công (`app/build/outputs/apk/debug/app-debug.apk`, ~79 MB, `arm64-v8a` + `x86_64`, zipalign 16 KB đạt).
+- **Build APK debug** thành công (`app/build/outputs/apk/debug/app-debug.apk`, ~88 MB, `arm64-v8a` + `x86_64`, zipalign 16 KB đạt).
 - **Kiểm chứng FFmpeg trên host**: chạy lệnh tương đương với `FfmpegCommandBuilder` (thay `libopenh264` bằng `libx264` của FFmpeg host) trên video mẫu có phụ đề nhúng; xác nhận:
   - Video MP4 đầu ra có H.264 + AAC stereo + `mov_text` tiếng Việt, thời lượng đúng.
   - Phụ đề tiếng Việt ghi cứng hiển thị đúng dấu với font Be Vietnam Pro.

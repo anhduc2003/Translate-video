@@ -59,8 +59,10 @@ class FfmpegCommandBuilderTest {
         assertTrue(vf.contains("subtitles=filename='/tmp/job/vi.srt'"))
         assertTrue(vf.contains("fontsdir='/tmp/job/fonts'"))
         assertTrue(vf.contains("FontName=Be Vietnam Pro,FontSize=19"))
-        assertEquals("libopenh264", args.valueAfter("-c:v"))
-        assertEquals("5000k", args.valueAfter("-b:v"))
+        assertEquals("libx264", args.valueAfter("-c:v"))
+        assertEquals("veryfast", args.valueAfter("-preset"))
+        assertEquals("23", args.valueAfter("-crf"))
+        assertFalse(args.contains("-b:v"))
         assertEquals("12.500", args.valueAfter("-t"))
         assertFalse(args.contains("-c:s"))
         assertEquals("aac", args.valueAfter("-c:a"))
@@ -86,7 +88,7 @@ class FfmpegCommandBuilderTest {
         val args = FfmpegCommandBuilder.build(
             spec(videoCodec = "hevc", subtitleMode = SubtitleMode.BOTH, subtitleSize = SubtitleSize.LARGE),
         )
-        assertEquals("libopenh264", args.valueAfter("-c:v"))
+        assertEquals("libx264", args.valueAfter("-c:v"))
         assertEquals("mov_text", args.valueAfter("-c:s"))
         assertTrue(args.valueAfter("-vf").contains("FontSize=23"))
         val maps = args.withIndex().filter { it.value == "-map" }.map { args[it.index + 1] }
@@ -111,15 +113,17 @@ class FfmpegCommandBuilderTest {
         val args = FfmpegCommandBuilder.build(
             spec(videoCodec = "vp9", subtitleMode = SubtitleMode.NONE, sourceBitrate = 9_000_000L),
         )
-        assertEquals("libopenh264", args.valueAfter("-c:v"))
-        assertEquals("6000k", args.valueAfter("-b:v"))
+        assertEquals("libx264", args.valueAfter("-c:v"))
+        assertEquals("veryfast", args.valueAfter("-preset"))
+        assertEquals("23", args.valueAfter("-crf"))
+        assertFalse(args.contains("-b:v"))
         assertEquals("scale=trunc(iw/2)*2:trunc(ih/2)*2", args.valueAfter("-vf"))
     }
 
     @Test
     fun burnInAlwaysReencodesEvenForH264() {
         val args = FfmpegCommandBuilder.build(spec(videoCodec = "h264", subtitleMode = SubtitleMode.BURN_IN))
-        assertEquals("libopenh264", args.valueAfter("-c:v"))
+        assertEquals("libx264", args.valueAfter("-c:v"))
         assertTrue(args.valueAfter("-vf").contains("subtitles="))
     }
 

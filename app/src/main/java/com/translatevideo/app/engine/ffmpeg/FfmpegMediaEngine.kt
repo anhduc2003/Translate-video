@@ -14,7 +14,9 @@ import com.arthenica.ffmpegkit.StatisticsCallback
 import com.translatevideo.app.domain.media.ExportSpec
 import com.translatevideo.app.domain.media.FfmpegCommandBuilder
 import com.translatevideo.app.domain.model.MediaInfo
+import com.translatevideo.app.domain.model.RedactionRegion
 import com.translatevideo.app.domain.model.SubtitleMode
+import com.translatevideo.app.domain.model.SubtitleRedactionMode
 import com.translatevideo.app.domain.model.SubtitleStreamInfo
 import com.translatevideo.app.domain.pipeline.MediaEngine
 import com.translatevideo.app.domain.pipeline.PipelineException
@@ -185,6 +187,34 @@ class FfmpegMediaEngine(private val context: Context) : MediaEngine {
         return output
     }
 
+    override suspend fun redactSubtitles(
+        input: File,
+        output: File,
+        mode: SubtitleRedactionMode,
+        regions: List<RedactionRegion>,
+        onProgress: (Float) -> Unit = {},
+    ): File {
+        output.parentFile?.mkdirs()
+        val filter = when (mode) {
+            SubtitleRedactionMode.BLUR ->
+                "boxblur=luma_radius=12:luma_power=2:enable='between(t,0,999999)'"
+            SubtitleRedactionMode.PIXELATE ->
+                "scale=iw/16:ih/16:flags=neighbor,scale=iw*16:ih*16:flags=neighbor:enable='between(t,0,999999)'"
+            SubtitleRedactionMode.COVER ->
+                "drawbox=color=black@0.95:t=fill:enable='between(t,0,999999)'"
+            SubtitleRedactionMode.NONE -> null
+        }
+        val args = mutableListOf<String>()
+        args += listOf("-y", "-hide_banner", "-i", input.absolutePath)
+        if (filter != null) {
+            args += listOf("-vf", filter)
+        }
+        args += listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "copy", "-movflags", "+faststart")
+        args += output.absolutePath
+        runFfmpeg(args, durationMs = 0L, onProgress)
+        return output
+    }
+
     private suspend fun runFfmpeg(
         args: List<String>,
         durationMs: Long,
@@ -245,7 +275,10 @@ class FfmpegMediaEngine(private val context: Context) : MediaEngine {
         }
     }
 
-    companion object {
+    override suspend fun runFfmpegInternal(args: List<String>, durationMs: Long, onProgress: (Float) -> Unit) {
+        runFfmpeg(args, durationMs, onProgress)
+    }
+
         private const val TAG = "FfmpegMediaEngine"
     }
 }

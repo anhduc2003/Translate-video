@@ -136,22 +136,22 @@ enum class TtsEngineType(val label: String) {
     AI("Giọng AI"),
 }
 
-enum class AudioMode(val label: String) {
-    MIX("Lồng tiếng + giữ âm gốc"),
-    REPLACE("Thay thế âm gốc"),
+enum class OcrEngineType(val label: String) {
+    NONE("Không OCR"),
+    ML_KIT("ML Kit Text Recognition"),
+    TESSERACT("Tesseract OCR"),
 }
 
-enum class SubtitleMode(val label: String) {
-    BURN_IN("Ghi cứng vào video"),
-    SOFT("Track phụ đề mềm"),
-    BOTH("Ghi cứng + track mềm"),
-    NONE("Không xuất phụ đề"),
+enum class SubtitleHandlingMode(val label: String) {
+    KEEP("Giữ nguyên phụ đề gốc"),
+    BLUR("Che mờ khu vực phụ đề"),
+    HIDE("Xóa/hide khu vực phụ đề"),
+    REPLACE("Thay thế toàn bộ bởi phụ đề mới"),
 }
 
-enum class SubtitleSize(val label: String, val fontSize: Int) {
-    SMALL("Nhỏ", 16),
-    MEDIUM("Vừa", 19),
-    LARGE("Lớn", 23),
+enum class DubbingQuality(val label: String) {
+    STANDARD("Chuẩn"),
+    HIGH("Chất lượng cao"),
 }
 
 data class AppSettings(
@@ -159,6 +159,9 @@ data class AppSettings(
     val translationEngine: TranslationEngine = TranslationEngine.ON_DEVICE,
     val speechEngine: SpeechEngine = SpeechEngine.ON_DEVICE,
     val ttsEngine: TtsEngineType = TtsEngineType.ON_DEVICE,
+    val ocrEngine: OcrEngineType = OcrEngineType.NONE,
+    val subtitleHandling: SubtitleHandlingMode = SubtitleHandlingMode.KEEP,
+    val dubbingQuality: DubbingQuality = DubbingQuality.STANDARD,
     val audioMode: AudioMode = AudioMode.MIX,
     val originalVolumePercent: Int = 18,
     val subtitleMode: SubtitleMode = SubtitleMode.BURN_IN,

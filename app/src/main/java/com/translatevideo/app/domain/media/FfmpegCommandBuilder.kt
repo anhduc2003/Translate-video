@@ -1,6 +1,8 @@
 package com.translatevideo.app.domain.media
 
 import com.translatevideo.app.domain.model.AudioMode
+import com.translatevideo.app.domain.model.DubbingQuality
+import com.translatevideo.app.domain.model.SubtitleHandlingMode
 import com.translatevideo.app.domain.model.SubtitleMode
 import com.translatevideo.app.domain.model.SubtitleSize
 import java.util.Locale
@@ -21,6 +23,9 @@ data class ExportSpec(
     val originalVolumePercent: Int,
     val subtitleMode: SubtitleMode,
     val subtitleSize: SubtitleSize,
+    val subtitleHandling: SubtitleHandlingMode = SubtitleHandlingMode.KEEP,
+    val dubbingQuality: DubbingQuality = DubbingQuality.STANDARD,
+    val redactedVideoPath: String? = null,
 )
 
 object FfmpegCommandBuilder {
@@ -33,8 +38,10 @@ object FfmpegCommandBuilder {
             throw IllegalArgumentException("Thiếu tệp phụ đề tiếng Việt để xuất video.")
         }
 
+        val inputForExport = spec.redactedVideoPath.takeIf { it.isNotBlank() } ?: spec.inputPath
+
         val args = mutableListOf<String>()
-        args += listOf("-y", "-hide_banner", "-i", spec.inputPath)
+        args += listOf("-y", "-hide_banner", "-i", inputForExport)
         args += listOf("-i", spec.dubWavPath)
         if (softSubtitle) {
             args += listOf("-i", spec.subtitlePath!!)
@@ -72,10 +79,15 @@ object FfmpegCommandBuilder {
             } else {
                 spec.sourceBitrate?.let { (it / 1000L).toInt().coerceIn(1_500, 6_000) } ?: defaultBitrateKbps(spec.height)
             }
+            val qualityArgs = when (spec.dubbingQuality) {
+                DubbingQuality.HIGH -> listOf("-preset", "medium", "-crf", "20")
+                DubbingQuality.STANDARD -> listOf("-preset", "veryfast", "-crf", "23")
+            }
             args += listOf(
                 "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-crf", "23",
+            )
+            args += qualityArgs
+            args += listOf(
                 "-pix_fmt", "yuv420p",
                 "-g", "48",
             )

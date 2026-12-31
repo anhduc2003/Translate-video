@@ -73,8 +73,9 @@ object FfmpegCommandBuilder {
                 spec.sourceBitrate?.let { (it / 1000L).toInt().coerceIn(1_500, 6_000) } ?: defaultBitrateKbps(spec.height)
             }
             args += listOf(
-                "-c:v", "libopenh264",
-                "-b:v", "${bitrateKbps}k",
+                "-c:v", "libx264",
+                "-preset", "veryfast",
+                "-crf", "23",
                 "-pix_fmt", "yuv420p",
                 "-g", "48",
             )

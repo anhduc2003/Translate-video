@@ -67,9 +67,17 @@ class AndroidTtsEngine(
                 throw PipelineException("Không thể tạo giọng đọc cho câu phụ đề.")
             }
             try {
-                withTimeout(60_000L) { done.await() }
+                withTimeout(30_000L) { done.await() }
             } catch (error: TimeoutCancellationException) {
-                throw PipelineException("Hết thời gian tạo giọng đọc cho câu phụ đề.")
+                // Some TTS engines never fire onDone for synthesizeToFile; fall back to file check.
+                var waited = 0L
+                while (waited < 15_000L && (!output.exists() || output.length() <= 0L)) {
+                    kotlinx.coroutines.delay(250L)
+                    waited += 250L
+                }
+                if (!output.exists() || output.length() <= 0L) {
+                    throw PipelineException("Hết thời gian tạo giọng đọc cho câu phụ đề.")
+                }
             }
             if (!output.exists() || output.length() <= 0L) {
                 throw PipelineException("Giọng đọc trên thiết bị không tạo được tệp âm thanh.")
